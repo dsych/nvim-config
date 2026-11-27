@@ -1,6 +1,6 @@
 ---
 name: delegated-implementation-loop
-description: Drive a larger, multi-task change to completion by delegating bounded TDD tasks to subagents while the main agent stays the driver+validator — owning the spec, the tracker, git, and independent validation. Use when turning a fully-formed design into an ordered task breakdown (planner), executing each task via a delegated implementer subagent, then running an adversarial critique pass with per-task local commits. Records the goals/contracts for each role (main orchestrator, planner subagent, implementer subagent, critiquer subagent, analysis subagent). Triggers on "break this design into tasks", task breakdown/planning, multi-task delivery, "orchestrate the implementation", driver/validator loop, delegated TDD execution, "run the task breakdown", per-task commit workflow.
+description: Drive a larger, multi-task change to completion by delegating bounded TDD tasks to subagents while the main agent stays the driver+validator — owning the spec, the tracker, git, and independent validation. Use when turning a fully-formed design into an ordered task breakdown (planner), executing each task via a delegated implementer subagent, then running an adversarial critique pass with per-task local commits. Records the goals/contracts for each role (main orchestrator, planner subagent, implementer subagent, council of elders, analysis subagent). Triggers on "break this design into tasks", task breakdown/planning, multi-task delivery, "orchestrate the implementation", driver/validator loop, delegated TDD execution, "run the task breakdown", per-task commit workflow.
 ---
 
 # Delegated Implementation Loop
@@ -57,10 +57,11 @@ Responsibilities:
 - **Commit per task, locally, only after validation passes** — follow the repo's commit
   guidance. **Never push** without explicit user approval.
 - **Validate critique findings before acting** (see the F-false-positive lesson below).
-  This applies equally to the **test-quality reviewer**: adopt its deletions/merges only
-  after checking the named survivor exists and pins the same branch, and **override** it
-  where a non-behavioural pin is a contract (a design-mandated comment, a persisted key,
-  a file's existing literal-pin convention). Record every override.
+  This applies equally to the council's **test-quality findings**: adopt a proposed
+  deletion/merge only after checking the named survivor exists and pins the same branch,
+  and **override** it where a non-behavioural pin is a contract (a design-mandated
+  comment, a persisted key, a file's existing literal-pin convention). Record every
+  override.
 - **Restructure the plan when reality demands it**: merge tasks when splitting them would
   produce half-broken intermediate commits; fold a task that turns out to need no source
   change into its integration test. Record the merge in the tracker.
@@ -117,57 +118,51 @@ Contract (encode in `task.md` + the spawn GUARD):
 - Deliverable: `result.md` restating each success criterion pass/fail with evidence (new
   test names, pre-impl failure output, final test summary line, `git diff --stat`).
 
-### 4. Critiquer subagent — adversarial, read-only, grounded
+### 4. Council of elders — adversarial, read-only, one group per review section
 **Goal: hunt for real, code-anchored defects in the finished change, grounded in the design
-docs so accepted tradeoffs are NOT re-raised; deliver a severity-rated findings list and a
-verdict with a must-fix set.**
+docs so accepted tradeoffs are NOT re-raised. One council-of-elders group reviews the
+change against each section of the `code-review` skill's checklist; the orchestrator merges
+their severity-rated findings into a verdict with a must-fix set.**
 
 Contract:
-- **Read-only.** No edits, builds, tests, or commits.
-- Read the design doc + the breakdown + any review tracker FIRST, so it knows the intended
-  behavior and the **explicitly accepted non-goals/tradeoffs**.
+- **Spawn per the `council-of-elders` skill**
+  (`~/.pi/agent/skills/council-of-elders/SKILL.md`). Its models, thinking levels, limits
+  and config-dir rules apply to every elder, not this skill's model table.
+- **One group per checklist section.** List the sections at spawn time — every `###`
+  heading under "Review checklist" in `~/.pi/agent/skills/code-review/SKILL.md` — and
+  spawn one full group (every model in the council skill's table) per section. Do not
+  hardcode the section list. Use one `task_id` per elder, e.g.
+  `review_<section>_<model_family>`.
+- **Each elder reviews against its one section only.** Name that section in its `task.md`.
+  Give every elder the same context: the commit range, the design doc, the breakdown and
+  any review tracker, which it reads FIRST so it knows the intended behavior and the
+  **explicitly accepted non-goals/tradeoffs**.
+- **The tests are reviewed here too**, as their own artifact: the group assigned the
+  checklist's test-quality section audits the tests the change added or modified. Also
+  give that group the test files touched, the production functions under test, and the
+  codebase's **established mocking boundary and necessary fakes**, so it does not flag
+  conventions as defects.
+- **Read-only.** No edits, builds, tests, or commits, so all groups can run concurrently.
 - Each finding: title, severity (Critical/High/Medium/Low), `file:function:lines`,
   step-by-step failure scenario, fix direction.
 - Anything adjacent to an accepted tradeoff must be labeled **"ACCEPTED TRADEOFF (not a
   defect)"** so it is not mistaken for an action item.
-- End with a verdict (ship / ship-with-fixes / needs-rework) and a prioritized must-fix
-  list, plus prioritized test-coverage gaps.
+- Each elder ends with a prioritized must-fix list for its section, plus prioritized
+  test-coverage gaps.
+- **The orchestrator merges the results**: deduplicate findings raised by several elders or
+  groups, note disagreements within a group, report failed elders rather than substituting
+  models, and state one verdict (ship / ship-with-fixes / needs-rework) with a prioritized
+  must-fix list.
 - **The orchestrator then validates each finding before acting** — a critique can be wrong.
   (In practice a "must-fix" was empirically disproven by running the suspect test 25×; a
   finding that rests on an assumption about reachable states must be checked against the
   actual code/defaults before it drives any change.)
+- **For proposed test deletions/merges, validate before applying**: grep that every named
+  survivor exists, confirm the keep-list is untouched except for merged-in assertions, and
+  apply overrides for contract pins. Then run the cleanup as one implementer task (with
+  the overrides written into its `task.md`) through the normal validate-and-commit step.
 
-### 5. Test-quality reviewer subagent — adversarial, read-only, test-focused
-**Goal: audit the tests the change added or modified as their own artifact — find redundant
-tests, over-mocked/invocation-checking tests that never observe behaviour, tautological
-assertions, and tests with no behavioural anchor — and deliver a per-test table, a
-defect list with a named survivor or replacement assertion for every action, a keep-list,
-and a net-effect estimate.** Spawn it **alongside** the code critiquer (both read-only, both
-can run concurrently since neither edits).
-
-Contract:
-- **Read-only.** No edits, builds, tests, or commits. Tell it to load the `code-review`
-  skill and apply its **§10 Test quality** rules (the four defect categories, the rules of
-  engagement, the keep-list, the survivor check).
-- Give it up front: the commit range, the test files/sections touched, the production
-  functions under test, and the **established mocking boundary and necessary fakes** of
-  the codebase (so it does not flag conventions as defects), exactly as the critiquer is
-  given the accepted tradeoffs.
-- Deliverable: (1) a table of every added/changed test — what it asserts on (return value /
-  state / filesystem / emitted values / mock call args / mock ordering / literal), what it
-  mocks, which production branch it exercises; (2) the defect list grouped by category,
-  each entry `file::test (line)` + reason + DELETE (naming the covering test) / MERGE (into
-  which, carrying which assertions) / REWRITE (the behavioural assertion to use);
-  (3) a ≤ 8-item keep-list of the tests pinning the safety-critical behaviour; (4) net
-  effect + a per-branch survivor table for every deletion/merge; (5) any **side finding**
-  about production code a no-anchor test exposed (an unobservable branch is often dead
-  code).
-- **The orchestrator validates before applying**: grep that every named survivor exists,
-  confirm the keep-list is untouched except for merged-in assertions, and apply overrides
-  for contract pins. Then run the cleanup as one implementer task (with the overrides
-  written into its `task.md`) through the normal validate-and-commit step.
-
-### 6. Analysis subagent (optional) — read-only, quantitative, honest
+### 5. Analysis subagent (optional) — read-only, quantitative, honest
 **Goal: turn raw results (benchmarks, logs, data) into a like-for-like comparison and a
 clear recommendation, honest about statistical weakness, grounded in the design intent and
 accepted non-goals. Be sure to instruct this agent to use the review skill. Use both the main model
@@ -183,14 +178,16 @@ recommend a design change ONLY with evidence, never re-litigating accepted non-g
 ## The loop
 
 ```
-P. Plan (once, up front): given the fully-formed design, spawn the read-only planner to
-   produce the ordered, TDD-isolated breakdown (integration-test tasks at every seam).
+P. Plan (once, up front): given the fully-formed design, spawn the read-only planner
+   (latest Fable, `max` thinking — see spawn pattern) to produce the ordered,
+   TDD-isolated breakdown (integration-test tasks at every seam).
    Review and adopt it as the tracker. (Skip if a breakdown already exists.)
 0. Baseline:  build → test (no args) → record pass/skip counts on a clean tree.
 1. For each task in dependency order:
      a. Write .pi/tmp/<task_id>/task.md (precise: file:line, pseudocode, out-of-scope,
         success-criteria checklist, deliverable). Reuse merged scope if you consolidated.
-     b. Spawn ONE implementer subagent (always Opus — see spawn pattern). Wait.
+     b. Spawn ONE implementer subagent (latest Opus, `high` thinking — see spawn
+        pattern). Wait.
      c. VALIDATE independently:
           - git diff the changed files (read the real change, not the report)
           - re-run targeted tests + full gate (build → test); confirm baseline + new tests
@@ -198,10 +195,11 @@ P. Plan (once, up front): given the fully-formed design, spawn the read-only pla
         On fail → refine task.md, re-spawn same task_id. (Restructure/merge if needed.)
      d. Commit locally (repo commit guidance). Do NOT push. Update the tracker row
         (commit hash + delta vs baseline).
-2. Review pass — spawn TWO read-only reviewers, concurrently:
-     a. the code critiquer (role 4) with the accepted-tradeoff list;
-     b. the test-quality reviewer (role 5) with the mocking-boundary/necessary-fakes list.
-   VALIDATE both (false-positive guard; survivor grep for every proposed test deletion).
+2. Review pass — spawn the council of elders (role 4), all read-only and concurrent:
+   one group per code-review checklist section, each elder given the accepted-tradeoff
+   list; the test-quality group also gets the mocking-boundary/necessary-fakes list.
+   Merge the findings into one verdict, then VALIDATE them (false-positive guard;
+   survivor grep for every proposed test deletion).
    Triage: blockers → new task(s) back through step 1; test cleanup → one implementer task
    carrying your overrides; non-blockers → record as follow-ups (optionally implement the
    should-fix ones the same way). A no-anchor test that exposes dead production code is a
@@ -218,14 +216,27 @@ P. Plan (once, up front): given the fully-formed design, spawn the read-only pla
 
 Follow the `subagent` skill's Step-2 config-dir setup. Two deltas for this loop:
 
-1. **Model:** **always use the latest global Opus for every subagent in this loop**
-   (planner, implementer, critiquer, analysis — no exceptions, regardless of task
-   difficulty). Override the `subagent` skill's auto-selected Sonnet with the latest
-   global Opus and key the 128k cap to it in `settings.json`:
+1. **Model and thinking level:** override the `subagent` skill's auto-selected Sonnet
+   per role. Do not hardcode a model version; resolve the newest model of the role's
+   family at spawn time:
+
+   | Role | Model family | `--thinking` |
+   |---|---|---|
+   | Planner (task breakdown) | latest global Fable | `max` |
+   | Implementer | latest global Opus | `high` |
+   | Council elders | per the `council-of-elders` skill | per that skill |
+   | Analysis | latest global Opus | not passed |
+
    ```bash
-   SUBAGENT_MODEL="$(pi --list-models 2>&1 | awk '{print $2}' \
-     | grep -E '^global\.anthropic\.claude-opus-' | sort -V | tail -1)"
+   FAMILY=fable            # planner; opus for the other rows that name a family
+   SUBAGENT_THINKING=max   # planner; high for the implementer
+   SUBAGENT_MODEL="$(pi --list-models 2>&1 | awk '$1 == "amazon-bedrock" {print $2}' \
+     | rg "^global\.anthropic\.claude-$FAMILY-" | sort -V | tail -1)"
    ```
+   Keep the `subagent` skill's empty-model abort, key the 128k cap to `$SUBAGENT_MODEL`
+   in `settings.json`, and add `--thinking "$SUBAGENT_THINKING"` to the planner and
+   implementer spawn commands. Council elders skip this step: the `council-of-elders`
+   skill sets their model, thinking level and limits.
 2. **GUARD:** extend the recursion guard with the isolation rules so a subagent cannot
    corrupt the orchestration state:
    ```bash
@@ -236,7 +247,7 @@ Follow the `subagent` skill's Step-2 config-dir setup. Two deltas for this loop:
    is your only output. Verify and report each Success criterion with pass/fail and \
    evidence."
    ```
-   For a **planner / critiquer / test-quality reviewer / analysis** subagent, add:
+   For a **planner / council elder / analysis** subagent, add:
    "Read-only: do NOT modify, build, test, run, or commit anything," and spawn with the
    research toolset (`--tools read,grep,find,ls,mcp`; add `bash` only when the reviewer
    must run `git diff`/`git log` over a commit range, and keep the read-only guard).
@@ -267,15 +278,15 @@ cycles.
   intermediate commits; fold a no-source-change task into its integration test. Record it.
 - **Diagnose env failures before blaming the diff** (a clean rebuild is the orchestrator's
   job; failures unrelated to the change must be isolated, not papered over).
-- **Respect accepted non-goals end-to-end** — the critiquer and analysis subagents must be
-  told them up front so they flag, not re-litigate, deliberate tradeoffs.
-- **Review the tests too, as their own artifact.** The code critiquer hunts defects in
-  production code; the test-quality reviewer hunts redundancy, over-mocking, tautology and
-  vacuous passes in the tests. Run both. A test that cannot fail is worse than no test —
-  it hides the gap — and a test with no behavioural anchor is frequently pointing at dead
-  production code (in practice: an age rule of `max(btime, ctime)` was always `ctime`, so
-  the birth-time path was unobservable; the reviewer found it because no test could
-  anchor on it).
+- **Respect accepted non-goals end-to-end** — the council elders and analysis subagents
+  must be told them up front so they flag, not re-litigate, deliberate tradeoffs.
+- **Review the tests too, as their own artifact.** Most council groups hunt defects in
+  production code; the group assigned the test-quality section hunts redundancy,
+  over-mocking, tautology and vacuous passes in the tests. A test that cannot fail is
+  worse than no test — it hides the gap — and a test with no behavioural anchor is
+  frequently pointing at dead production code (in practice: an age rule of
+  `max(btime, ctime)` was always `ctime`, so the birth-time path was unobservable; the
+  review found it because no test could anchor on it).
 
 ---
 
@@ -284,7 +295,7 @@ cycles.
 Keep a single breakdown+status doc (under `.pi/tmp/<breakdown_id>/` or the repo's working
 notes). Minimum columns: task id · description · status (☐/✅/folded) · commit hash · test
 delta vs baseline. Append an **Implementation status** section at the end recording the
-final gate result, the commit list, the critique verdict (with any validated false
+final gate result, the commit list, the council's merged verdict (with any validated false
 positives), the test-quality review outcome (defects found, cases removed, orchestrator
 overrides), and the open follow-ups. The **planner** authors the initial breakdown (as its
 `result.md`); the orchestrator adopts it and is the **sole editor** thereafter — no other
