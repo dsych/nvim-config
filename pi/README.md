@@ -48,10 +48,17 @@ this repository's root:
 
 ```sh
 PI_PACKAGE_ROOT=/path/to/@earendil-works/pi-coding-agent \
-  node --test pi/tests/ctx-inspect.test.mjs pi/tests/kagi-assistant-stream.test.mjs
+  node --test pi/tests/ctx-inspect.test.mjs pi/tests/kagi-assistant-stream.test.mjs \
+    pi/tests/tmux-attention.test.mjs pi/tests/compaction-thinking.test.mjs \
+    pi/tests/compaction-thinking-rpc.test.mjs
 node --test pi/tests/kagi-assistant.test.mjs
 python3 tests/test-install.py
 ```
+
+The compaction-thinking RPC tests run a real `pi` (offline, its own agent
+directory) against a scripted model that records each request's thinking level,
+and against a fake llama.cpp server that records the `enable_thinking` flag pi
+sends.
 
 Installer tests use a disposable HOME and stub dependency installers; they
 never alter the real configuration or install software.

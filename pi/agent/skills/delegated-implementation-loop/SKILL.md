@@ -1,6 +1,6 @@
 ---
 name: delegated-implementation-loop
-description: Drive a larger, multi-task change to completion by delegating bounded TDD tasks to subagents while the main agent stays the driver+validator — owning the spec, the tracker, git, and independent validation. Use when turning a fully-formed design into an ordered task breakdown (planner), executing each task via a delegated implementer subagent, then running an adversarial critique pass with per-task local commits. Records the goals/contracts for each role (main orchestrator, planner subagent, implementer subagent, council of elders, analysis subagent). Triggers on "break this design into tasks", task breakdown/planning, multi-task delivery, "orchestrate the implementation", driver/validator loop, delegated TDD execution, "run the task breakdown", per-task commit workflow.
+description: Drive a larger, multi-task change to completion by delegating bounded TDD tasks to subagents while the main agent stays the driver+validator — owning the spec, the tracker, git, and independent validation. Use when turning a fully-formed design into an ordered task breakdown (planner), executing each task via a delegated implementer subagent, then running an adversarial critique pass with per-task local commits. Records the goals/contracts for each role (main orchestrator, planner subagent, implementer subagent, deep review by a council of elders, analysis subagent). Triggers on "break this design into tasks", task breakdown/planning, multi-task delivery, "orchestrate the implementation", driver/validator loop, delegated TDD execution, "run the task breakdown", per-task commit workflow.
 ---
 
 # Delegated Implementation Loop
@@ -118,47 +118,28 @@ Contract (encode in `task.md` + the spawn GUARD):
 - Deliverable: `result.md` restating each success criterion pass/fail with evidence (new
   test names, pre-impl failure output, final test summary line, `git diff --stat`).
 
-### 4. Council of elders — adversarial, read-only, one group per review section
+### 4. Deep review — a council of elders per review section
 **Goal: hunt for real, code-anchored defects in the finished change, grounded in the design
 docs so accepted tradeoffs are NOT re-raised. One council-of-elders group reviews the
 change against each section of the `code-review` skill's checklist; the orchestrator merges
 their severity-rated findings into a verdict with a must-fix set.**
 
 Contract:
-- **Spawn per the `council-of-elders` skill**
-  (`~/.pi/agent/skills/council-of-elders/SKILL.md`). Its models, thinking levels, limits
-  and config-dir rules apply to every elder, not this skill's model table.
-- **One group per checklist section.** List the sections at spawn time — every `###`
-  heading under "Review checklist" in `~/.pi/agent/skills/code-review/SKILL.md` — and
-  spawn one full group (every model in the council skill's table) per section. Do not
-  hardcode the section list. Use one `task_id` per elder, e.g.
-  `review_<section>_<model_family>`.
-- **Each elder reviews against its one section only.** Name that section in its `task.md`.
-  Give every elder the same context: the commit range, the design doc, the breakdown and
-  any review tracker, which it reads FIRST so it knows the intended behavior and the
-  **explicitly accepted non-goals/tradeoffs**.
-- **The tests are reviewed here too**, as their own artifact: the group assigned the
-  checklist's test-quality section audits the tests the change added or modified. Also
-  give that group the test files touched, the production functions under test, and the
-  codebase's **established mocking boundary and necessary fakes**, so it does not flag
-  conventions as defects.
-- **Read-only.** No edits, builds, tests, or commits, so all groups can run concurrently.
-- Each finding: title, severity (Critical/High/Medium/Low), `file:function:lines`,
-  step-by-step failure scenario, fix direction.
-- Anything adjacent to an accepted tradeoff must be labeled **"ACCEPTED TRADEOFF (not a
-  defect)"** so it is not mistaken for an action item.
-- Each elder ends with a prioritized must-fix list for its section, plus prioritized
-  test-coverage gaps.
-- **The orchestrator merges the results**: deduplicate findings raised by several elders or
-  groups, note disagreements within a group, report failed elders rather than substituting
-  models, and state one verdict (ship / ship-with-fixes / needs-rework) with a prioritized
-  must-fix list.
-- **The orchestrator then validates each finding before acting** — a critique can be wrong.
-  (In practice a "must-fix" was empirically disproven by running the suspect test 25×; a
-  finding that rests on an assumption about reachable states must be checked against the
-  actual code/defaults before it drives any change.)
-- **For proposed test deletions/merges, validate before applying**: grep that every named
-  survivor exists, confirm the keep-list is untouched except for merged-in assertions, and
+- **Run the `deep-review` skill** (`~/.pi/agent/skills/deep-review/SKILL.md`) on the
+  finished change. It spawns the council groups, and you, as the orchestrator, do its
+  merge and validation steps. Its elders are read-only and take their models, thinking
+  levels and limits from the `council-of-elders` skill, not this skill's model table.
+- **Give it the loop's inputs:** the commit range of this loop's commits; the design doc,
+  the breakdown and any review tracker as the intent documents; and the **explicitly
+  accepted non-goals/tradeoffs**.
+- **The tests are reviewed here too**, as their own artifact, by the group assigned the
+  checklist's test-quality section. Give it the test files touched, the production
+  functions under test, and the codebase's **established mocking boundary and necessary
+  fakes**.
+- **Validate each finding before acting**, as the `deep-review` skill's validation step
+  says — a critique can be wrong.
+- **For proposed test deletions/merges, validate before applying**: beyond that skill's
+  survivor check, confirm the keep-list is untouched except for merged-in assertions, and
   apply overrides for contract pins. Then run the cleanup as one implementer task (with
   the overrides written into its `task.md`) through the normal validate-and-commit step.
 
@@ -195,9 +176,9 @@ P. Plan (once, up front): given the fully-formed design, spawn the read-only pla
         On fail → refine task.md, re-spawn same task_id. (Restructure/merge if needed.)
      d. Commit locally (repo commit guidance). Do NOT push. Update the tracker row
         (commit hash + delta vs baseline).
-2. Review pass — spawn the council of elders (role 4), all read-only and concurrent:
-   one group per code-review checklist section, each elder given the accepted-tradeoff
-   list; the test-quality group also gets the mocking-boundary/necessary-fakes list.
+2. Review pass — run the deep review (role 4): one read-only council group per
+   code-review checklist section, each elder given the accepted-tradeoff list; the
+   test-quality group also gets the mocking-boundary/necessary-fakes list.
    Merge the findings into one verdict, then VALIDATE them (false-positive guard;
    survivor grep for every proposed test deletion).
    Triage: blockers → new task(s) back through step 1; test cleanup → one implementer task
@@ -224,7 +205,7 @@ Follow the `subagent` skill's Step-2 config-dir setup. Two deltas for this loop:
    |---|---|---|
    | Planner (task breakdown) | latest global Fable | `max` |
    | Implementer | latest global Opus | `high` |
-   | Council elders | per the `council-of-elders` skill | per that skill |
+   | Deep-review elders | per the `council-of-elders` skill | per that skill |
    | Analysis | latest global Opus | not passed |
 
    ```bash
@@ -235,7 +216,7 @@ Follow the `subagent` skill's Step-2 config-dir setup. Two deltas for this loop:
    ```
    Keep the `subagent` skill's empty-model abort, key the 128k cap to `$SUBAGENT_MODEL`
    in `settings.json`, and add `--thinking "$SUBAGENT_THINKING"` to the planner and
-   implementer spawn commands. Council elders skip this step: the `council-of-elders`
+   implementer spawn commands. Deep-review elders skip this step: the `council-of-elders`
    skill sets their model, thinking level and limits.
 2. **GUARD:** extend the recursion guard with the isolation rules so a subagent cannot
    corrupt the orchestration state:
