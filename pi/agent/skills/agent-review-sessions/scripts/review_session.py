@@ -3,7 +3,8 @@
 
 Subcommands:
   find     Locate the Neovim instance that has a review open (by review dir or project root).
-  show     Summarize a review: annotations, who started them, severities, sent/resolved state.
+  show     Summarize a review: annotations, who started them, severities, sent/resolved state, and
+           the agent's lines the plugin did not add (given back with the next send).
   reply    Append one reply line to the review's replies.jsonl (the agent's only write channel).
   add      Start threads of the agent's own: append one comment line per item to replies.jsonl,
            after checking each the way the plugin will (the file exists, it has the lines, the
@@ -165,6 +166,19 @@ def cmd_find(args: argparse.Namespace) -> int:
     return 0 if matches else 1
 
 
+def _pending_rejected(data: dict) -> tuple[list[dict], int]:
+    """The agent's lines the plugin did not add since the last send, as review.json keeps them (at most 20, each
+    cut to 1000 characters ending with an ellipsis), and how many more it only counted."""
+    return data.get("rejected") or [], data.get("rejected_more") or 0
+
+
+def _is_line(kept: str, line: str) -> bool:
+    """Whether `kept`, a rejected line as review.json keeps it, is `line`, maybe cut."""
+    if kept == line:
+        return True
+    return kept.endswith("\u2026") and len(kept) > 1 and line.startswith(kept[:-1])
+
+
 def cmd_show(args: argparse.Namespace) -> int:
     review_dir = _review_dir_from(args)
     data = json.loads((review_dir / "review.json").read_text())
@@ -178,6 +192,16 @@ def cmd_show(args: argparse.Namespace) -> int:
             f"#{a['id']} {a['file']}:{a['start_line']}-{a['end_line']} {who} [{flags}] "
             f"replies={len(a['replies'])} :: {first}"
         )
+    rejected, more = _pending_rejected(data)
+    if rejected or more:
+        print(
+            f"{len(rejected) + more} line(s) of the reply file were not added; the next send gives them back. "
+            "Append a corrected line for each:"
+        )
+        for entry in rejected:
+            print(f"  - {entry.get('reason')} :: {entry.get('line', '')[:160]}")
+        if more:
+            print(f"  (+{more} more, not listed)")
     return 0
 
 
@@ -308,11 +332,27 @@ def cmd_add(args: argparse.Namespace) -> int:
             break
         time.sleep(0.2)
     if missing:
-        print(
-            f"{missing} comment(s) are not in review.json after {args.wait}s: the plugin may have rejected "
-            "them (it says why in Neovim), or be too old to take comments (it reports 'not a reply')",
-            file=sys.stderr,
-        )
+        # the plugin keeps each line it did not add in review.json, with why, until the next send gives it back
+        try:
+            rejected, _ = _pending_rejected(json.loads((review_dir / "review.json").read_text()))
+        except (OSError, json.JSONDecodeError):
+            rejected = []
+        reasons = []
+        for line in lines:
+            text = json.dumps(line)
+            for entry in rejected:
+                if _is_line(entry.get("line", ""), text):
+                    reasons.append(f"{line['file']}:{line['startLine']}-{line['endLine']}: {entry.get('reason')}")
+                    break
+        if reasons:
+            print("the plugin did not add:\n  " + "\n  ".join(reasons), file=sys.stderr)
+            print("fix each and add it again: a rejected line is never retried", file=sys.stderr)
+        else:
+            print(
+                f"{missing} comment(s) are not in review.json after {args.wait}s: the plugin may still be reading "
+                "them, or be too old to take comments (it reports 'not a reply')",
+                file=sys.stderr,
+            )
         return 2
     print(f"the plugin added them as annotations {sorted(ids)}")
     return 0

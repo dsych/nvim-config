@@ -1,6 +1,6 @@
 ---
 name: agent-review-sessions
-description: Read, answer and add to agent-review.nvim local review sessions — the per-project review state Neovim keeps under <project>/.nvim/reviews/<id>/ (review.json, replies.jsonl, agent-feedback-*.json). Use when a message says "Read the code review feedback in …/agent-feedback-*.json and address each item, replying as the file explains"; when asked to reply to local review comments/annotations, post findings or proposed comments "as annotations in the local review", start review threads of your own on lines of code, mark comments blocking/issue/suggestion/nit/question, read what the user annotated, or check which review is open. Covers the feedback-file schema (author, severity, new flags, reply threads, replyTo), the append-only reply file the agent writes replies and comment lines (agent-started threads) to, how the plugin checks and rejects comment lines, and the pitfalls (fixed line numbers, append-only reply file, rejected lines are never retried). Ships scripts/review_session.py (find, show, reply, add).
+description: Read, answer and add to agent-review.nvim local review sessions — the per-project review state Neovim keeps under <project>/.nvim/reviews/<id>/ (review.json, replies.jsonl, agent-feedback-*.json). Use when a message says "Read the code review feedback in …/agent-feedback-*.json and address each item, replying as the file explains"; when asked to reply to local review comments/annotations, post findings or proposed comments "as annotations in the local review", start review threads of your own on lines of code, mark comments blocking/issue/suggestion/nit/question, read what the user annotated, or check which review is open. Covers the feedback-file schema (author, severity, new flags, reply threads, replyTo, rejected/rejectedMore — the agent's own lines the plugin did not add, given back to correct), the invitation a send of an empty review carries (review the changes yourself and start threads), the append-only reply file the agent writes replies and comment lines (agent-started threads) to, how the plugin checks and rejects lines, and the pitfalls (fixed line numbers, append-only reply file, rejected lines are never retried). Ships scripts/review_session.py (find, show, reply, add).
 ---
 
 # agent-review.nvim local review sessions
@@ -45,6 +45,16 @@ The trigger message names a feedback file. Read it; it holds:
   optional `replies` (nested tree, each with `id`, `author` `user`|`agent`, `text`, optional
   `severity`, own `replies`). `"new": true` marks the annotations and replies the agent has
   not seen: address every one of them.
+- `rejected` — only when some of your own lines in the reply file were not added since the
+  last send: each `{"line", "reason"}`, the line as you wrote it (cut to 1000 characters,
+  ending with `…`). Append a corrected line for each; the old one is never retried.
+  `rejectedMore` counts the ones past the 20 listed: re-check every line you appended since
+  the last send.
+
+**An invitation.** A send of a review that has no threads yet gives an empty `annotations`
+(plus any `rejected`), and the `instruction` starts "The user has not commented yet": review the
+project's uncommitted changes, or what the user pointed you to, and start a thread on each
+thing that needs attention (section 2), worded as section 3 says.
 
 Reply by **appending** one line per reply, never rewriting the file:
 
@@ -64,7 +74,7 @@ Rules:
 - Say what you changed, or ask; one reply per point. Mistakes cannot be edited — append a
   correcting reply.
 - `content` and line numbers are a snapshot; re-read the file before editing it.
-- A line for a deleted annotation is skipped with a warning.
+- A reply to a deleted annotation is not added; it comes back in the next `rejected`.
 
 ## 2. Starting threads (agent → user)
 
@@ -95,16 +105,20 @@ python3 scripts/review_session.py show --project .     # verify
 - `severity` is optional, on comment and reply lines alike: `blocking`, `issue`, `suggestion`,
   `nit` or `question`. Use it to say how much a point matters; leave it out when none fits.
 
-The plugin **rejects** a comment line whose file does not exist or does not have those lines,
-and tells the user in Neovim, not you. An unknown severity is dropped (case is ignored), the comment
-kept. `add` runs the same checks before it appends anything and exits non-zero naming the
-problem: fix the item and run it again. With a Neovim open on the review, `add` then asks
-it to read the file, and waits (`--wait`, 3 s) until `review.json` holds the new threads,
-printing their annotation ids. Exit 2 means the plugin took none of them in: it rejected
-them (Neovim says why), or it is too old to take comments (it reports "not a reply"). With
-no Neovim open, the lines are added when the review next opens.
+The plugin **rejects** a comment line whose file does not exist or cannot be read, or does not
+have those lines, and a line that is neither a reply nor a comment. Neovim warns the user, and
+the next send gives the line back to you in `rejected`, with why. An unknown severity is
+dropped (case is ignored), the comment kept. `add` runs the same checks before it appends
+anything and exits non-zero naming the problem: fix the item and run it again. With a Neovim
+open on the review, `add` then asks it to read the file, and waits (`--wait`, 3 s) until
+`review.json` holds the new threads, printing their annotation ids. Exit 2 means the plugin
+took none of them in: `add` prints the reason the plugin gave for each line it rejected, or,
+with no reason recorded, that the plugin may be too old to take comments (it reports "not a
+reply"). With no Neovim open, the lines are added when the review next opens.
 
-`find` shows which Neovim has the review open, over its server socket.
+`show` lists the review's threads, then the lines of yours that were not added and wait for
+the next send, with why. `find` shows which Neovim has the review open, over its server
+socket.
 
 ## 3. Wording comments with the `astra-rewrite` skill
 
@@ -131,7 +145,8 @@ so in the chat, not in the comments.
 
 - Anchor to the lines as they are on disk now; saved line numbers don't follow later edits.
 - A rejected line is never retried, even once the file has those lines: append a corrected
-  line instead.
+  line instead. The plugin keeps at most 20 rejected lines until the next send and only
+  counts the rest (`rejectedMore`), so check your lines before appending many.
 - A line is added once, by its content: rewriting the file with its old lines adds nothing,
   but appending the same line again adds it again.
 - Don't post to a remote code-review tool when asked for the *local* review.
